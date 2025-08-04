@@ -1,0 +1,94 @@
+# Prowlarr Indexer for TorBox (Cached Results Only)
+id: torbox-cached-only-IMDB
+name: TorBox Cached
+description: "TorBox indexer that returns only cached torrents."
+language: en-US
+type: semi-private
+encoding: UTF-8
+links:
+  - https://search-api.torbox.app/
+
+caps:
+  categories:
+    Movies: Movies
+    TV: TV
+
+  modes:
+    search: [q]
+    tv-search: [q, imdbid, season, ep]
+    movie-search: [q, imdbid]
+
+settings:
+  - name: apikey
+    type: password
+    label: Torbox API Key
+    default: ""
+  - name: info_8000
+    type: info
+    label: "About This Indexer"
+    default: "This indexer only returns results that are already cached on TorBox."
+
+search:
+  headers:
+    Authorization: ["Bearer {{ .Config.apikey }}"]
+    User-Agent: ["Prowlarr/v1.0"]
+
+  paths:
+    # Movie search path
+    - path: >-
+        {{ if .Query.IMDBID }}
+        torrents/imdb:{{ .Query.IMDBID }}?check_cache=true
+        {{ else }}
+        torrents/imdb:tt0137523?check_cache=true
+        {{ end }}
+      method: get
+      response:
+        type: json
+      categories: [Movies]
+
+    # TV search paths
+    - path: "{{ if .Query.IMDBID }}torrents/imdb:{{ .Query.IMDBID }}{{else}}torrents/imdb:tt9288030{{ end }}?season={{ if .Query.Season }}{{ .Query.Season }}{{ else }}1{{ end }}&episode={{ if .Query.Ep }}{{ .Query.Ep }}{{ else }}1{{ end }}&check_cache=true"
+      response:
+        type: json
+      categories: [TV]
+
+  rows:
+    
+    selector: data.torrents
+    count:
+      selector: data.total_torrents
+
+  fields:
+    _raw_title:
+      selector: raw_title
+    _cached_status:
+      selector: cached
+    title:
+      text: "{{ .Result._raw_title }} {{ if .Result._cached_status }} [CACHED] {{ else }}{{ end }}"
+    details:
+      text: "{{ .Config.sitelink }}"
+    magnet:
+      selector: magnet
+    size:
+      selector: size
+    date:
+      selector: age
+      filters:
+        - name: timeago
+    seeders:
+      selector: last_known_seeders
+    leechers:
+      selector: last_known_peers
+    category_is_tv_show:
+      text: "{{ .Result.title }}"
+      filters:
+        - name: regexp
+          args: "\\b(S\\d+(?:E\\d+)?)\\b"
+    category:
+      text: "{{ if .Result.category_is_tv_show }}TV{{ else }}Movies{{ end }}"
+    downloadvolumefactor:
+      selector: cached
+      case:
+        true: 1  # Standard factor for cached torrents
+        false: 100 # High factor to de-prioritize non-cached torrents
+
